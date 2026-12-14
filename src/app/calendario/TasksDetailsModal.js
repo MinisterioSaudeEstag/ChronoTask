@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, MessageCircle, MessageSquare, Calendar, Clock, User, FileText } from "lucide-react";
+import { X, MessageCircle, MessageSquare, Calendar, Clock, User, FileText, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ChatModal from "@/components/demanda/chatModal";
 import ObservationModal from "@/components/demanda/observationModal";
