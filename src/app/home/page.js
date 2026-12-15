@@ -1,26 +1,51 @@
 "use client";
 import React, { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabaseClient";
+import { useAuth } from "@/lib/authContext";
 import { Card, CardContent } from "@/components/ui/card";
 import {
-  Users, User, ExternalLink, X, CheckCircle2,
-  Calendar, MessageCircle, Search, ArrowLeft,
-  MoreVertical, AlertTriangle, FileText, Target,
-  PieChart, LayoutGrid, Clock, ClipboardList, Filter
+  Users, CheckCircle2, Calendar, MessageCircle, Search,
+  ArrowLeft, AlertTriangle, FileText, PieChart, Clock,
+  ClipboardList, Filter, Edit, Archive, Trash2, Loader2,
+  MessageSquare
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { toast } from 'sonner';
+import { toast } from "sonner";
 import ChatModal from "../../components/demanda/chatModal";
+import ObservationModal from "../../components/demanda/observationModal";
+import NovaDemandaDialog from "../../components/demanda/newDemandDialog";
 import { useUnreadChat } from "../../hooks/useUnreadChat";
+import { useArchiveTask } from "../../hooks/useArchiveTask";
+
+const STATUS_OPTIONS = [
+  { value: "nao_iniciado", label: "Não Iniciada", color: "bg-slate-100 text-slate-600" },
+  { value: "pendente", label: "Pendente", color: "bg-amber-100 text-amber-700" },
+  { value: "em_andamento", label: "Em Andamento", color: "bg-blue-100 text-[#004785]" },
+  { value: "concluida", label: "Concluída", color: "bg-emerald-100 text-emerald-700" },
+  { value: "atrasada", label: "Atrasada", color: "bg-red-100 text-red-600" },
+];
 
 export default function HomeEquipe() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [chatModalOpen, setChatModalOpen] = useState(false);
   const [selectedTaskForChat, setSelectedTaskForChat] = useState(null);
 
+  const [obsModalOpen, setObsModalOpen] = useState(false);
+  const [selectedTaskForObs, setSelectedTaskForObs] = useState(null);
+
+  const [taskToEdit, setTaskToEdit] = useState(null);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [taskSearchTerm, setTaskSearchTerm] = useState("");
+
+  const { archiveTask } = useArchiveTask();
 
   const { data: equipe = [], isLoading: loadingEquipe } = useQuery({
     queryKey: ["equipe_list"],
@@ -33,7 +58,10 @@ export default function HomeEquipe() {
   const { data: allTasks = [] } = useQuery({
     queryKey: ["all_team_tasks_stats"],
     queryFn: async () => {
-      const { data } = await supabase.from("tasks").select("funcionario_id, status");
+      const { data } = await supabase
+        .from("tasks")
+        .select("funcionario_id, status")
+        .eq("archived", false);
       return data || [];
     },
   });
@@ -46,74 +74,219 @@ export default function HomeEquipe() {
         .from("tasks")
         .select("*, profiles:admin_id(full_name), completed_at")
         .eq("funcionario_id", selectedEmployee.id)
+        .eq("archived", false)
         .order("created_at", { ascending: false });
       return data || [];
     },
     enabled: !!selectedEmployee,
   });
 
-  const { unreadMap } = useUnreadChat(tasks);
+  const { unreadMap, markAsRead } = useUnreadChat(tasks);
+
+  const refreshMemberTasks = () => {
+    queryClient.invalidateQueries(["tasks_member", selectedEmployee?.id]);
+    queryClient.invalidateQueries(["all_team_tasks_stats"]);
+    queryClient.invalidateQueries(["demandas"]);
+  };
 
   const getInitials = (name) => {
     if (!name) return "??";
-    const names = name.trim().split(' ');
+    const names = name.trim().split(" ");
     if (names.length >= 2) return `${names[0][0]}${names[names.length - 1][0]}`.toUpperCase();
     return name.substring(0, 2).toUpperCase();
   };
 
+  async function logAction(taskId, field, oldVal, newVal, description) {
+    try {
+      await supabase.from("task_history").insert([{
+        task_id: taskId,
+        user_id: user?.id,
+        user_name: user?.full_name || "Usuário",
+        user_role: user?.role || "employee",
+        field_changed: field,
+        old_value: oldVal,
+        new_value: newVal,
+        description,
+      }]);
+    } catch (err) {
+      console.error("Erro ao gravar log:", err);
+    }
+  }
+
+  async function handleQuickComplete(taskId, isFinalizado) {
+    setUpdatingId(taskId);
+    try {
+      const novoEstado = !isFinalizado;
+      const { error } = await supabase
+        .from("tasks")
+        .update({ is_finalizado: novoEstado })
+        .eq("id", taskId);
+
+      if (error) throw error;
+
+      toast.success(novoEstado ? "Demanda finalizada!" : "Demanda reaberta!");
+      refreshMemberTasks();
+    } catch (error) {
+      toast.error("Erro: " + error.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function handleStatusChange(taskId, newStatus) {
+    setUpdatingId(taskId);
+    try {
+      const { data: currentTask } = await supabase
+        .from("tasks")
+        .select("status")
+        .eq("id", taskId)
+        .single();
+
+      if (!currentTask) throw new Error("Tarefa não encontrada.");
+
+      const updateData = { status: newStatus };
+      if (newStatus === "concluida") {
+        updateData.completed_at = new Date().toISOString();
+      } else if (currentTask.status === "concluida") {
+        updateData.completed_at = null;
+      }
+
+      const { error } = await supabase
+        .from("tasks")
+        .update(updateData)
+        .eq("id", taskId);
+
+      if (error) throw error;
+
+      if (currentTask.status !== newStatus) {
+        await logAction(
+          taskId,
+          "status",
+          currentTask.status,
+          newStatus,
+          `Status alterado de "${currentTask.status}" para "${newStatus}"`
+        );
+      }
+
+      toast.success("Status atualizado!");
+      refreshMemberTasks();
+
+      if (newStatus === "concluida") {
+        const taskCompleta = tasks.find((d) => d.id === taskId);
+        if (taskCompleta) {
+          setSelectedTaskForObs(taskCompleta);
+          setObsModalOpen(true);
+        }
+      }
+    } catch (error) {
+      toast.error("Erro: " + error.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function handleArchive(task) {
+    const confirmar = window.confirm(
+      `Arquivar a demanda "${task.descricao}"?\n\nA demanda sumirá da tela principal, mas pode ser restaurada depois em "Arquivadas".`
+    );
+    if (!confirmar) return;
+
+    await archiveTask(task.id);
+    refreshMemberTasks();
+  }
+
+  async function handleDelete(taskId, taskDescricao) {
+    const confirmar = window.confirm(
+      `Tem certeza que deseja EXCLUIR a demanda "${taskDescricao}"?\n\nEsta ação não pode ser desfeita.`
+    );
+    if (!confirmar) return;
+
+    try {
+      setDeletingId(taskId);
+      const { error } = await supabase.from("tasks").delete().eq("id", taskId);
+      if (error) throw error;
+
+      await logAction(taskId, "delete", taskDescricao, "EXCLUÍDO", "Demanda excluída do sistema");
+
+      toast.success("Demanda excluída com sucesso!");
+      refreshMemberTasks();
+    } catch (error) {
+      toast.error("Erro ao deletar: " + error.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   const getStats = (employeeId) => {
-    const empTasks = allTasks.filter(t => t.funcionario_id === employeeId);
+    const empTasks = allTasks.filter((t) => t.funcionario_id === employeeId);
     return {
-      em_andamento: empTasks.filter(t => t.status === 'em_andamento').length,
-      atrasadas: empTasks.filter(t => t.status === 'atrasada').length,
-      concluidas: empTasks.filter(t => t.status === 'concluida').length,
+      em_andamento: empTasks.filter((t) => t.status === "em_andamento").length,
+      atrasadas: empTasks.filter((t) => t.status === "atrasada").length,
+      concluidas: empTasks.filter((t) => t.status === "concluida").length,
     };
   };
 
   const globalStats = useMemo(() => {
     return {
-      em_andamento: allTasks.filter(t => t.status === 'em_andamento').length,
-      atrasadas: allTasks.filter(t => t.status === 'atrasada').length,
-      concluidas: allTasks.filter(t => t.status === 'concluida').length,
+      em_andamento: allTasks.filter((t) => t.status === "em_andamento").length,
+      atrasadas: allTasks.filter((t) => t.status === "atrasada").length,
+      concluidas: allTasks.filter((t) => t.status === "concluida").length,
     };
   }, [allTasks]);
 
-  const filteredEquipe = equipe.filter(emp =>
+  const filteredEquipe = equipe.filter((emp) =>
     emp.full_name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const filteredTasks = tasks.filter(task =>
-    task.descricao.toLowerCase().includes(taskSearchTerm.toLowerCase()) ||
-    (task.processo && task.processo.toLowerCase().includes(taskSearchTerm.toLowerCase())) ||
-    (task.convenio && task.convenio.toLowerCase().includes(taskSearchTerm.toLowerCase()))
+  const filteredTasks = tasks.filter(
+    (task) =>
+      task.descricao.toLowerCase().includes(taskSearchTerm.toLowerCase()) ||
+      (task.processo && task.processo.toLowerCase().includes(taskSearchTerm.toLowerCase())) ||
+      (task.convenio && task.convenio.toLowerCase().includes(taskSearchTerm.toLowerCase()))
   );
 
-  if (loadingEquipe) return <div className="flex justify-center items-center h-screen text-slate-500">Carregando equipe...</div>;
+  if (loadingEquipe) {
+    return <div className="flex justify-center items-center h-screen text-slate-500">Carregando equipe...</div>;
+  }
 
   if (selectedEmployee) {
     const empStats = {
-      em_andamento: tasks.filter(t => t.status === 'em_andamento').length,
-      atrasadas: tasks.filter(t => t.status === 'atrasada').length,
-      concluidas: tasks.filter(t => t.status === 'concluida').length,
-      total: tasks.length
+      em_andamento: tasks.filter((t) => t.status === "em_andamento").length,
+      atrasadas: tasks.filter((t) => t.status === "atrasada").length,
+      concluidas: tasks.filter((t) => t.status === "concluida").length,
+      total: tasks.length,
     };
 
     return (
       <div className="min-h-screen bg-[#f8fafc] text-slate-900 font-sans p-4 lg:p-8 transition-colors duration-300 animate-in fade-in">
         <div className="max-w-[1600px] mx-auto space-y-6">
-          <button
-            onClick={() => setSelectedEmployee(null)}
-            className="flex items-center gap-2 text-[#004785] font-semibold text-sm hover:underline"
-          >
-            <ArrowLeft className="w-4 h-4" /> Voltar para o painel da equipe
-          </button>
+          <div className="flex items-center justify-between gap-4">
+            <button
+              onClick={() => setSelectedEmployee(null)}
+              className="flex items-center gap-2 text-[#004785] font-semibold text-sm hover:underline"
+            >
+              <ArrowLeft className="w-4 h-4" /> Voltar para o painel da equipe
+            </button>
+
+            {isAdmin && (
+              <NovaDemandaDialog
+                taskToEdit={taskToEdit}
+                setTaskToEdit={(val) => {
+                  setTaskToEdit(val);
+                  if (val === null) refreshMemberTasks();
+                }}
+              />
+            )}
+          </div>
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-full bg-blue-100 text-[#004785] flex items-center justify-center text-xl font-black border-2 border-white shadow-sm">
                 {selectedEmployee.avatar_url ? (
                   <img src={selectedEmployee.avatar_url} className="w-full h-full rounded-full object-cover" alt="avatar" />
-                ) : getInitials(selectedEmployee.full_name)}
+                ) : (
+                  getInitials(selectedEmployee.full_name)
+                )}
               </div>
               <div>
                 <h1 className="text-2xl font-extrabold text-[#004785]">{selectedEmployee.full_name}</h1>
@@ -143,7 +316,10 @@ export default function HomeEquipe() {
             <div className="flex gap-4">
               <FilterSelect label="Período" value="Todos" icon={<Calendar className="w-4 h-4" />} />
               <FilterSelect label="Status" value="Todos" icon={<Filter className="w-4 h-4" />} />
-              <button className="flex items-center gap-2 px-4 py-2 text-[#004785] border border-[#004785] rounded-lg text-sm font-semibold hover:bg-blue-50 transition-colors">
+              <button
+                onClick={() => setTaskSearchTerm("")}
+                className="flex items-center gap-2 px-4 py-2 text-[#004785] border border-[#004785] rounded-lg text-sm font-semibold hover:bg-blue-50 transition-colors"
+              >
                 <Filter className="w-4 h-4" /> Limpar filtros
               </button>
             </div>
@@ -164,39 +340,59 @@ export default function HomeEquipe() {
                     <th className="px-6 py-4">Prazo Final</th>
                     <th className="px-6 py-4">Atribuído Por</th>
                     <th className="px-6 py-4">Status</th>
-                    <th className="px-6 py-4 text-center">Ações</th>
+                    <th className="px-6 py-4 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loadingTasks ? (
-                    <tr><td colSpan="7" className="px-6 py-12 text-center text-slate-500">Buscando atividades...</td></tr>
+                    <tr>
+                      <td colSpan="7" className="px-6 py-12 text-center text-slate-500">
+                        Buscando atividades...
+                      </td>
+                    </tr>
                   ) : filteredTasks.length === 0 ? (
-                    <tr><td colSpan="7" className="px-6 py-12 text-center text-slate-500">Nenhuma atividade encontrada.</td></tr>
+                    <tr>
+                      <td colSpan="7" className="px-6 py-12 text-center text-slate-500">
+                        Nenhuma atividade encontrada.
+                      </td>
+                    </tr>
                   ) : (
-                    filteredTasks.map(task => {
-                      const isAtrasada = task.status === 'atrasada';
-                      const isConcluida = task.status === 'concluida';
-                      const isAndamento = task.status === 'em_andamento';
+                    filteredTasks.map((task) => {
+                      const isAtrasada = task.status === "atrasada";
+                      const isConcluida = task.status === "concluida";
+                      const isAndamento = task.status === "em_andamento";
 
                       return (
                         <tr key={task.id} className="hover:bg-slate-50/50 transition-colors group">
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-3">
-                              <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 
-                                ${isConcluida ? 'bg-green-100 text-green-600' :
-                                  isAtrasada ? 'bg-red-100 text-red-600' :
-                                    isAndamento ? 'bg-blue-100 text-blue-600' : 'bg-purple-100 text-purple-600'}`}>
+                              <div
+                                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 
+                                ${
+                                  isConcluida
+                                    ? "bg-green-100 text-green-600"
+                                    : isAtrasada
+                                    ? "bg-red-100 text-red-600"
+                                    : isAndamento
+                                    ? "bg-blue-100 text-blue-600"
+                                    : "bg-purple-100 text-purple-600"
+                                }`}
+                              >
                                 <FileText className="w-5 h-5" />
                               </div>
                               <div>
-                                <p className="font-bold text-[#004785] text-xs max-w-[150px] truncate" title={task.produto}>{task.produto}</p>
+                                <p className="font-bold text-[#004785] text-xs max-w-[150px] truncate" title={task.produto}>
+                                  {task.produto}
+                                </p>
                                 <p className="text-[10px] text-slate-500">{task.produto}</p>
                               </div>
                             </div>
                           </td>
 
                           <td className="px-6 py-4">
-                            <p className="font-semibold text-slate-700 text-xs max-w-[200px] truncate" title={task.descricao}>{task.descricao}</p>
+                            <p className="font-semibold text-slate-700 text-xs max-w-[200px] truncate" title={task.descricao}>
+                              {task.descricao}
+                            </p>
                             <span className="inline-block mt-1 px-2 py-0.5 bg-blue-50 text-blue-600 text-[10px] font-bold rounded-full">
                               {task.produto}
                             </span>
@@ -207,10 +403,18 @@ export default function HomeEquipe() {
                               <FileText className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                               <div>
                                 {task.processo ? (
-                                  <button onClick={() => { navigator.clipboard.writeText(task.processo); toast.success("Copiado!"); }} className="text-[#004785] font-semibold text-xs hover:underline">
+                                  <button
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(task.processo);
+                                      toast.success("Copiado!");
+                                    }}
+                                    className="text-[#004785] font-semibold text-xs hover:underline"
+                                  >
                                     {task.processo}
                                   </button>
-                                ) : <p className="text-slate-400 text-xs italic">Sem processo</p>}
+                                ) : (
+                                  <p className="text-slate-400 text-xs italic">Sem processo</p>
+                                )}
                                 <p className="text-[10px] text-slate-500 mt-0.5">Convênio {task.convenio || "N/A"}</p>
                               </div>
                             </div>
@@ -221,10 +425,15 @@ export default function HomeEquipe() {
                               <Calendar className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                               <div>
                                 <p className="font-bold text-slate-700 text-xs">
-                                  {task.due_datetime ? new Date(task.due_datetime).toLocaleDateString('pt-BR') : 'A definir'}
+                                  {task.due_datetime ? new Date(task.due_datetime).toLocaleDateString("pt-BR") : "A definir"}
                                 </p>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
-                                  {task.due_datetime ? `às ${new Date(task.due_datetime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                                  {task.due_datetime
+                                    ? `às ${new Date(task.due_datetime).toLocaleTimeString("pt-BR", {
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}`
+                                    : ""}
                                 </p>
                               </div>
                             </div>
@@ -235,39 +444,111 @@ export default function HomeEquipe() {
                               <div className="w-6 h-6 rounded-full bg-blue-100 text-[#004785] flex items-center justify-center text-[10px] font-bold">
                                 {getInitials(task.profiles?.full_name || "Admin")}
                               </div>
-                              <span className="text-xs font-semibold text-slate-700">{task.profiles?.full_name?.split(" ")[0] || "Admin"}</span>
+                              <span className="text-xs font-semibold text-slate-700">
+                                {task.profiles?.full_name?.split(" ")[0] || "Admin"}
+                              </span>
                             </div>
                           </td>
 
-                          <td className="px-6 py-4">
-                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider
-                                ${isConcluida ? 'bg-emerald-100 text-emerald-700' :
-                                isAndamento ? 'bg-blue-100 text-blue-700' :
-                                  isAtrasada ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
-                              {task.status.replace('_', ' ')}
-                            </span>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="relative inline-block">
+                              {updatingId === task.id && (
+                                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-full">
+                                  <Loader2 className="w-3 h-3 animate-spin text-[#004785]" />
+                                </div>
+                              )}
+                              <select
+                                value={task.status}
+                                onChange={(e) => handleStatusChange(task.id, e.target.value)}
+                                disabled={updatingId === task.id || (!isAdmin && task.funcionario_id !== user?.id)}
+                                className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wide outline-none cursor-pointer appearance-none border-none text-center ${
+                                  STATUS_OPTIONS.find((opt) => opt.value === task.status)?.color || "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {STATUS_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           </td>
 
-                          <td className="px-6 py-4 text-center">
-                            <div className="flex items-center justify-center gap-2">
+                          <td className="px-6 py-4 text-right">
+                            <div className="flex items-center justify-end gap-1">
                               <button
                                 onClick={() => {
                                   setSelectedTaskForChat(task);
                                   setChatModalOpen(true);
+                                  markAsRead(task.id);
                                 }}
-                                className="relative p-1.5 text-[#004785] hover:bg-blue-50 rounded-md transition-colors"
-                                title="Abrir Chat"
+                                title="Chat da demanda"
+                                className="relative w-7 h-7 rounded bg-blue-50 text-blue-500 hover:bg-blue-100 hover:text-blue-700 flex items-center justify-center transition-colors"
                               >
-                                <MessageCircle className="w-4 h-4" />
+                                <MessageCircle className="w-3.5 h-3.5" />
                                 {unreadMap[task.id] > 0 && (
-                                  <span className="absolute -top-1 -right-1 flex h-3 w-3 items-center justify-center rounded-full bg-red-500 text-[8px] font-bold text-white shadow-sm">
+                                  <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-red-500 text-[8px] font-bold text-white shadow-sm animate-pulse">
                                     {unreadMap[task.id]}
                                   </span>
                                 )}
                               </button>
-                              <button className="p-1.5 text-slate-400 hover:text-[#004785] hover:bg-slate-50 rounded-md transition-colors">
-                                <MoreVertical className="w-4 h-4" />
+
+                              <button
+                                onClick={() => {
+                                  setSelectedTaskForObs(task);
+                                  setObsModalOpen(true);
+                                }}
+                                title="Observações"
+                                className="w-7 h-7 rounded bg-blue-50 text-blue-500 hover:bg-blue-100 hover:text-blue-700 flex items-center justify-center transition-colors"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
                               </button>
+
+                              {isAdmin && (
+                                <>
+                                  <button
+                                    onClick={() => setTaskToEdit(task)}
+                                    title="Editar demanda"
+                                    className="w-7 h-7 rounded bg-blue-50 text-blue-500 hover:bg-blue-100 hover:text-blue-700 flex items-center justify-center transition-colors"
+                                  >
+                                    <Edit className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleQuickComplete(task.id, task.is_finalizado)}
+                                    disabled={updatingId === task.id}
+                                    title={task.is_finalizado ? "Reabrir demanda" : "Finalizar demanda"}
+                                    className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
+                                      task.is_finalizado
+                                        ? "bg-emerald-50 text-emerald-500 hover:bg-emerald-100 hover:text-emerald-700"
+                                        : "bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                    }`}
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleArchive(task)}
+                                    title="Arquivar demanda"
+                                    className="w-7 h-7 rounded bg-amber-50 text-amber-500 hover:bg-amber-100 hover:text-amber-700 flex items-center justify-center transition-colors"
+                                  >
+                                    <Archive className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  <button
+                                    disabled={deletingId === task.id}
+                                    onClick={() => handleDelete(task.id, task.descricao)}
+                                    title="Excluir demanda"
+                                    className="w-7 h-7 rounded bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-700 flex items-center justify-center transition-colors"
+                                  >
+                                    {deletingId === task.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -288,7 +569,6 @@ export default function HomeEquipe() {
               </div>
             </div>
           </div>
-
         </div>
 
         <ChatModal
@@ -296,6 +576,13 @@ export default function HomeEquipe() {
           taskDescricao={selectedTaskForChat?.descricao}
           isOpen={chatModalOpen}
           onClose={() => setChatModalOpen(false)}
+        />
+
+        <ObservationModal
+          taskId={selectedTaskForObs?.id}
+          taskDescricao={selectedTaskForObs?.descricao}
+          isOpen={obsModalOpen}
+          onClose={() => setObsModalOpen(false)}
         />
       </div>
     );
@@ -312,7 +599,9 @@ export default function HomeEquipe() {
               </div>
               <div>
                 <h1 className="text-2xl font-extrabold text-[#004785]">Painel de Equipe</h1>
-                <p className="text-sm text-slate-500 mt-0.5">Visualize os integrantes da sua equipe, acompanhe as atividades e mantenha o trabalho sempre organizado.</p>
+                <p className="text-sm text-slate-500 mt-0.5">
+                  Visualize os integrantes da sua equipe, acompanhe as atividades e mantenha o trabalho sempre organizado.
+                </p>
               </div>
             </div>
 
@@ -329,7 +618,7 @@ export default function HomeEquipe() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {filteredEquipe.map(emp => {
+            {filteredEquipe.map((emp) => {
               const stats = getStats(emp.id);
               return (
                 <Card
@@ -343,15 +632,14 @@ export default function HomeEquipe() {
                           <div className="w-12 h-12 rounded-full bg-blue-50 text-[#004785] flex items-center justify-center text-lg font-black shrink-0 shadow-inner">
                             {emp.avatar_url ? (
                               <img src={emp.avatar_url} className="w-full h-full rounded-full object-cover" alt={emp.full_name} />
-                            ) : getInitials(emp.full_name)}
+                            ) : (
+                              getInitials(emp.full_name)
+                            )}
                           </div>
                           <p className="font-bold text-[#004785] text-sm leading-tight truncate group-hover:text-blue-700 transition-colors">
                             {emp.full_name}
                           </p>
                         </div>
-                        <button className="text-slate-400 hover:text-[#004785] shrink-0 transition-colors">
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
                       </div>
 
                       <div className="grid grid-cols-3 gap-2.5 mb-6">
@@ -360,15 +648,19 @@ export default function HomeEquipe() {
                             <span className="w-2 h-2 rounded-full bg-blue-500"></span>
                             <span className="text-base font-black text-slate-800 leading-none">{stats.em_andamento}</span>
                           </div>
-                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider text-center leading-tight">Em andamento</span>
+                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider text-center leading-tight">
+                            Em andamento
+                          </span>
                         </div>
-                        
+
                         <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50/80 border border-slate-100">
                           <div className="flex items-center gap-1.5 mb-1.5">
                             <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
                             <span className="text-base font-black text-slate-800 leading-none">{stats.atrasadas}</span>
                           </div>
-                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider text-center leading-tight">Atrasadas</span>
+                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider text-center leading-tight">
+                            Atrasadas
+                          </span>
                         </div>
 
                         <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-50/80 border border-slate-100">
@@ -376,7 +668,9 @@ export default function HomeEquipe() {
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                             <span className="text-base font-black text-slate-800 leading-none">{stats.concluidas}</span>
                           </div>
-                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider text-center leading-tight">Concluídas</span>
+                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider text-center leading-tight">
+                            Concluídas
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -390,13 +684,11 @@ export default function HomeEquipe() {
                         Ver atividades →
                       </Button>
                     </div>
-
                   </CardContent>
                 </Card>
               );
             })}
           </div>
-
         </div>
 
         <div className="hidden xl:block xl:col-span-3 space-y-6">
@@ -430,7 +722,6 @@ export default function HomeEquipe() {
             <Users className="w-16 h-16 text-[#004785] mt-6 opacity-20" />
             <div className="w-8 h-1 bg-[#004785] mt-4 rounded-full opacity-20"></div>
           </div>
-
         </div>
       </div>
     </div>

@@ -15,27 +15,26 @@ import {
   Archive,
   ArrowRight,
   Calendar,
-  Zap,
   LayoutDashboard,
-  FileText
 } from "lucide-react";
 import FuncionarioCard from "../../components/demanda/employeCard";
 import NovaDemandaDialog from "../../components/demanda/newDemandDialog";
 import DemandasRecentesTable from "../../components/demanda/recentDemandTable";
 import MonthFilter from "../../components/dashboard/MonthFilter";
 import FiltersPanel from "../../components/dashboard/FilterPanel";
-import { useArchiveTask } from "../../hooks/useArchiveTask";
 
 export default function Dashboard() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [taskToEdit, setTaskToEdit] = useState(null);
 
-  const [selectedMonth, setSelectedMonth] = useState('all');
+  const [selectedMonth, setSelectedMonth] = useState("all");
   const [selectedStatuses, setSelectedStatuses] = useState([]);
   const [selectedProducts, setSelectedProducts] = useState([]);
-
-  const { archiveTask } = useArchiveTask();
+  const [startDateFilter, setStartDateFilter] = useState("");
+  const [endDateFilter, setEndDateFilter] = useState("");
+  const [selectedPersonId, setSelectedPersonId] = useState("");
+  const [selectedAssignerId, setSelectedAssignerId] = useState("");
 
   const { data: equipe = [], isLoading: loadingEquipe } = useQuery({
     queryKey: ["equipe_dashboard"],
@@ -67,54 +66,136 @@ export default function Dashboard() {
 
   const isLoading = loadingDemandas || loadingEquipe;
 
+  const hasActiveFilters =
+    selectedMonth !== "all" ||
+    selectedStatuses.length > 0 ||
+    selectedProducts.length > 0 ||
+    Boolean(startDateFilter) ||
+    Boolean(endDateFilter) ||
+    Boolean(selectedPersonId) ||
+    Boolean(selectedAssignerId);
+
   const demandasFiltradas = useMemo(() => {
     let filtradas = [...demandas];
 
     if (!isAdmin) {
-      filtradas = filtradas.filter(d => d.funcionario_id === user?.id);
+      filtradas = filtradas.filter((d) => d.funcionario_id === user?.id);
     }
 
-    if (selectedMonth !== 'all') {
-      const mesFiltro = parseInt(selectedMonth);
-      filtradas = filtradas.filter(d => {
+    if (selectedMonth !== "all") {
+      const mesFiltro = parseInt(selectedMonth, 10);
+      filtradas = filtradas.filter((d) => {
+        if (!d.created_at) return false;
         const dataAtribuicao = new Date(d.created_at);
         return dataAtribuicao.getMonth() === mesFiltro;
       });
     }
 
+    if (startDateFilter) {
+      const start = new Date(`${startDateFilter}T00:00:00`);
+      filtradas = filtradas.filter((d) => d.created_at && new Date(d.created_at) >= start);
+    }
+
+    if (endDateFilter) {
+      const end = new Date(`${endDateFilter}T23:59:59.999`);
+      filtradas = filtradas.filter((d) => d.created_at && new Date(d.created_at) <= end);
+    }
+
+    if (selectedPersonId) {
+      filtradas = filtradas.filter((d) => d.funcionario_id === selectedPersonId);
+    }
+
+    if (selectedAssignerId) {
+      filtradas = filtradas.filter((d) => d.admin_id === selectedAssignerId);
+    }
+
     if (selectedStatuses.length > 0) {
-      filtradas = filtradas.filter(d => selectedStatuses.includes(d.status));
+      filtradas = filtradas.filter((d) => selectedStatuses.includes(d.status));
     }
 
     if (selectedProducts.length > 0) {
-      filtradas = filtradas.filter(d => selectedProducts.includes(d.produto));
+      filtradas = filtradas.filter((d) => selectedProducts.includes(d.produto));
     }
 
     return filtradas;
-  }, [demandas, isAdmin, user, selectedMonth, selectedStatuses, selectedProducts]);
+  }, [
+    demandas,
+    isAdmin,
+    user,
+    selectedMonth,
+    startDateFilter,
+    endDateFilter,
+    selectedPersonId,
+    selectedAssignerId,
+    selectedStatuses,
+    selectedProducts,
+  ]);
 
   const myDemandas = !isAdmin
-    ? demandasFiltradas.filter(d => d.funcionario_id === user?.id)
+    ? demandasFiltradas.filter((d) => d.funcionario_id === user?.id)
     : demandasFiltradas;
 
   const stats = [
-    { label: "Demandas", sub: "Total de demandas", value: myDemandas.length, icon: ClipboardList, color: "text-blue-600", bg: "bg-blue-100" },
-    { label: "Em andamento", sub: "Em execução", value: myDemandas.filter(d => d.status === "em_andamento").length, icon: Clock, color: "text-emerald-600", bg: "bg-emerald-100" },
-    { label: "Atrasadas", sub: "Fora do prazo", value: myDemandas.filter(d => d.status === "atrasada").length, icon: AlertTriangle, color: "text-red-500", bg: "bg-red-100" },
-    { label: "Concluídas", sub: "Finalizadas", value: myDemandas.filter(d => d.status === "concluida").length, icon: CheckCircle2, color: "text-green-600", bg: "bg-green-100" },
-    { label: "Pendentes", sub: "Não Iniciadas / Aguardando", value: myDemandas.filter(d => d.status === "nao_iniciado" || d.status === "pendente").length, icon: Clock, color: "text-amber-500", bg: "bg-amber-100" },
+    {
+      label: "Demandas",
+      sub: "Total de demandas",
+      value: myDemandas.length,
+      icon: ClipboardList,
+      color: "text-blue-600",
+      bg: "bg-blue-100",
+    },
+    {
+      label: "Em andamento",
+      sub: "Em execução",
+      value: myDemandas.filter((d) => d.status === "em_andamento").length,
+      icon: Clock,
+      color: "text-emerald-600",
+      bg: "bg-emerald-100",
+    },
+    {
+      label: "Atrasadas",
+      sub: "Fora do prazo",
+      value: myDemandas.filter((d) => d.status === "atrasada").length,
+      icon: AlertTriangle,
+      color: "text-red-500",
+      bg: "bg-red-100",
+    },
+    {
+      label: "Concluídas",
+      sub: "Finalizadas",
+      value: myDemandas.filter((d) => d.status === "concluida").length,
+      icon: CheckCircle2,
+      color: "text-green-600",
+      bg: "bg-green-100",
+    },
+    {
+      label: "Pendentes",
+      sub: "Não Iniciadas / Aguardando",
+      value: myDemandas.filter((d) => d.status === "nao_iniciado" || d.status === "pendente").length,
+      icon: Clock,
+      color: "text-amber-500",
+      bg: "bg-amber-100",
+    },
   ];
 
   const hoje = new Date();
-  const dataFormatada = hoje.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
-  const diaSemana = hoje.toLocaleDateString('pt-BR', { weekday: 'long' });
+  const dataFormatada = hoje.toLocaleDateString("pt-BR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const diaSemana = hoje.toLocaleDateString("pt-BR", { weekday: "long" });
 
   if (isLoading) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <Skeleton className="h-48 w-full rounded-2xl" />
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          {Array(5).fill(0).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
+          {Array(5)
+            .fill(0)
+            .map((_, i) => (
+              <Skeleton key={i} className="h-28 rounded-xl" />
+            ))}
         </div>
       </div>
     );
@@ -123,7 +204,6 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-900 font-sans px-4 sm:px-6 py-8 transition-colors duration-300">
       <div className="max-w-[1700px] mx-auto space-y-8 w-full">
-
         <div className="flex flex-col lg:flex-row gap-6 items-stretch w-full">
           <div className="relative bg-gradient-to-r from-[#f0f5ff] to-[#e6f0ff] rounded-2xl p-8 lg:p-10 overflow-hidden border border-blue-100 shadow-sm flex-1">
             <div className="relative z-10 max-w-3xl">
@@ -163,11 +243,16 @@ export default function Dashboard() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 w-full">
-          {stats.map(stat => (
-            <Card key={stat.label} className="border-slate-200 bg-white shadow-sm hover:shadow-md transition-shadow relative overflow-hidden group">
+          {stats.map((stat) => (
+            <Card
+              key={stat.label}
+              className="border-slate-200 bg-white shadow-sm hover:shadow-md transition-shadow relative overflow-hidden group"
+            >
               <CardContent className="p-5 flex flex-col justify-center h-full gap-3">
                 <div className="flex items-center gap-4">
-                  <div className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${stat.bg} ${stat.color}`}>
+                  <div
+                    className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${stat.bg} ${stat.color}`}
+                  >
                     <stat.icon className="w-5 h-5" />
                   </div>
                   <div>
@@ -176,7 +261,9 @@ export default function Dashboard() {
                   </div>
                 </div>
                 <p className="text-[11px] text-slate-500 font-medium">{stat.sub}</p>
-                <ArrowRight className={`w-4 h-4 absolute top-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity ${stat.color}`} />
+                <ArrowRight
+                  className={`w-4 h-4 absolute top-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity ${stat.color}`}
+                />
               </CardContent>
             </Card>
           ))}
@@ -184,10 +271,7 @@ export default function Dashboard() {
 
         <div className="flex flex-col lg:flex-row items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm w-full">
           <div className="flex-1 w-full lg:w-auto overflow-x-auto pb-2 lg:pb-0">
-            <MonthFilter
-              selectedMonth={selectedMonth}
-              setSelectedMonth={setSelectedMonth}
-            />
+            <MonthFilter selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} />
           </div>
           <div className="shrink-0">
             <FiltersPanel
@@ -195,13 +279,24 @@ export default function Dashboard() {
               setSelectedStatuses={setSelectedStatuses}
               selectedProducts={selectedProducts}
               setSelectedProducts={setSelectedProducts}
+              startDateFilter={startDateFilter}
+              setStartDateFilter={setStartDateFilter}
+              endDateFilter={endDateFilter}
+              setEndDateFilter={setEndDateFilter}
+              selectedPersonId={selectedPersonId}
+              setSelectedPersonId={setSelectedPersonId}
+              selectedAssignerId={selectedAssignerId}
+              setSelectedAssignerId={setSelectedAssignerId}
+              isAdmin={isAdmin}
+              currentUserId={user?.id}
             />
           </div>
         </div>
 
-        {(selectedMonth !== 'all' || selectedStatuses.length > 0 || selectedProducts.length > 0) && (
+        {hasActiveFilters && (
           <div className="text-sm text-slate-500 bg-blue-50 px-4 py-2 rounded-lg inline-block border border-blue-100">
-            Mostrando <strong className="text-[#004785]">{myDemandas.length}</strong> de <strong className="text-[#004785]">{demandas.length}</strong> demandas
+            Mostrando <strong className="text-[#004785]">{myDemandas.length}</strong> de{" "}
+            <strong className="text-[#004785]">{demandas.length}</strong> demandas
           </div>
         )}
 
@@ -212,11 +307,11 @@ export default function Dashboard() {
               <h2 className="text-lg font-bold text-slate-800">Equipe</h2>
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {equipe.map(func => (
+              {equipe.map((func) => (
                 <FuncionarioCard
                   key={func.id}
                   nome={func.full_name}
-                  demandas={demandas.filter(d => d.funcionario_id === func.id)}
+                  demandas={demandas.filter((d) => d.funcionario_id === func.id)}
                 />
               ))}
             </div>
@@ -235,7 +330,7 @@ export default function Dashboard() {
               </Link>
             </div>
           )}
-          
+
           <div className="w-full shadow-sm rounded-xl overflow-hidden">
             <DemandasRecentesTable
               demandas={myDemandas}
@@ -244,7 +339,6 @@ export default function Dashboard() {
             />
           </div>
         </section>
-
       </div>
     </div>
   );

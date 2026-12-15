@@ -1,30 +1,69 @@
 "use client";
 
-import { useState } from "react";
-import { Filter, X } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Filter, X, Calendar, UserCheck } from "lucide-react";
+import { supabase } from "@/lib/supabaseClient";
 
 const STATUS_OPTIONS = [
-  { value: 'nao_iniciado', label: 'Não Iniciada' },
-  { value: 'pendente', label: 'Pendente' },
-  { value: 'em_andamento', label: 'Em Andamento' },
-  { value: 'concluida', label: 'Concluída' },
-  { value: 'atrasada', label: 'Atrasada' },
+  { value: "nao_iniciado", label: "Não Iniciada" },
+  { value: "pendente", label: "Pendente" },
+  { value: "em_andamento", label: "Em Andamento" },
+  { value: "concluida", label: "Concluída" },
+  { value: "atrasada", label: "Atrasada" },
 ];
 
 const PRODUCT_OPTIONS = [
-  'Planilha', 'Documento', 'Relatório', 'Parecer',
-  'Nota Técnica', 'Ofício', 'Despacho', 'Outro'
+  "Planilha",
+  "Documento",
+  "Relatório",
+  "Parecer",
+  "Nota Técnica",
+  "Ofício",
+  "Despacho",
+  "Outro",
 ];
 
 export default function FiltersPanel({
-  selectedStatuses, setSelectedStatuses,
-  selectedProducts, setSelectedProducts
+  selectedStatuses,
+  setSelectedStatuses,
+  selectedProducts,
+  setSelectedProducts,
+  startDateFilter,
+  setStartDateFilter,
+  endDateFilter,
+  setEndDateFilter,
+  selectedPersonId,
+  setSelectedPersonId,
+  selectedAssignerId,
+  setSelectedAssignerId,
+  isAdmin,
+  currentUserId,
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [funcionarios, setFuncionarios] = useState([]);
+  const [admins, setAdmins] = useState([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    async function loadPeople() {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, full_name, role")
+        .order("full_name", { ascending: true });
+
+      if (profiles) {
+        setFuncionarios(profiles.filter((p) => p.role !== "admin"));
+        setAdmins(profiles.filter((p) => p.role === "admin"));
+      }
+    }
+
+    loadPeople();
+  }, [isOpen]);
 
   const toggleStatus = (value) => {
     if (selectedStatuses.includes(value)) {
-      setSelectedStatuses(selectedStatuses.filter(s => s !== value));
+      setSelectedStatuses(selectedStatuses.filter((s) => s !== value));
     } else {
       setSelectedStatuses([...selectedStatuses, value]);
     }
@@ -32,7 +71,7 @@ export default function FiltersPanel({
 
   const toggleProduct = (value) => {
     if (selectedProducts.includes(value)) {
-      setSelectedProducts(selectedProducts.filter(p => p !== value));
+      setSelectedProducts(selectedProducts.filter((p) => p !== value));
     } else {
       setSelectedProducts([...selectedProducts, value]);
     }
@@ -41,24 +80,37 @@ export default function FiltersPanel({
   const clearFilters = () => {
     setSelectedStatuses([]);
     setSelectedProducts([]);
+    setStartDateFilter("");
+    setEndDateFilter("");
+    if (setSelectedPersonId) setSelectedPersonId("");
+    if (setSelectedAssignerId) setSelectedAssignerId("");
   };
 
-  const hasActiveFilters = selectedStatuses.length > 0 || selectedProducts.length > 0;
+  const activeCount =
+    selectedStatuses.length +
+    selectedProducts.length +
+    (startDateFilter ? 1 : 0) +
+    (endDateFilter ? 1 : 0) +
+    (selectedPersonId ? 1 : 0) +
+    (selectedAssignerId ? 1 : 0);
+
+  const hasActiveFilters = activeCount > 0;
 
   return (
     <>
       <button
         onClick={() => setIsOpen(true)}
-        className={`relative flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-sm border ${hasActiveFilters
-            ? 'bg-blue-50 border-blue-200 text-[#004785]'
-            : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
-          }`}
+        className={`relative flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-sm border ${
+          hasActiveFilters
+            ? "bg-blue-50 border-blue-200 text-[#004785]"
+            : "bg-white border-slate-200 text-slate-800 hover:bg-slate-50"
+        }`}
       >
         <Filter className="w-4 h-4" />
         <span>Filtros</span>
         {hasActiveFilters && (
           <span className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#004785] text-[10px] font-bold text-white shadow-sm">
-            {selectedStatuses.length + selectedProducts.length}
+            {activeCount}
           </span>
         )}
       </button>
@@ -83,18 +135,112 @@ export default function FiltersPanel({
               </button>
             </div>
 
-            <div className="p-6 space-y-8 flex-1 overflow-y-auto">
+            <div className="p-6 space-y-7 flex-1 overflow-y-auto">
               <div>
-                <h4 className="text-sm font-bold text-slate-800 mb-4">Status</h4>
+                <h4 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-[#004785]" /> Data de Atribuição / Inserção
+                </h4>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-500">De</label>
+                    <input
+                      type="date"
+                      value={startDateFilter || ""}
+                      onChange={(e) => setStartDateFilter(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-700 outline-none focus:border-[#004785]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-500">Até</label>
+                    <input
+                      type="date"
+                      value={endDateFilter || ""}
+                      onChange={(e) => setEndDateFilter(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-700 outline-none focus:border-[#004785]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <h4 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <UserCheck className="w-4 h-4 text-[#004785]" /> Pessoa
+                </h4>
+
+                {isAdmin && setSelectedPersonId && (
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      Funcionário / Responsável
+                    </label>
+                    <select
+                      value={selectedPersonId || ""}
+                      onChange={(e) => setSelectedPersonId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white outline-none focus:border-[#004785]"
+                    >
+                      <option value="">Todos os funcionários</option>
+                      {funcionarios.map((func) => (
+                        <option key={func.id} value={func.id}>
+                          {func.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {setSelectedAssignerId && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-semibold text-slate-500">
+                        Atribuído por (Admin)
+                      </label>
+                      {isAdmin && currentUserId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedAssignerId(
+                              selectedAssignerId === currentUserId ? "" : currentUserId
+                            )
+                          }
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded transition-colors ${
+                            selectedAssignerId === currentUserId
+                              ? "bg-[#004785] text-white"
+                              : "bg-blue-50 text-[#004785] hover:bg-blue-100"
+                          }`}
+                        >
+                          Apenas minhas atribuições
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={selectedAssignerId || ""}
+                      onChange={(e) => setSelectedAssignerId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white outline-none focus:border-[#004785]"
+                    >
+                      <option value="">Todos os responsáveis pela atribuição</option>
+                      {admins.map((adm) => (
+                        <option key={adm.id} value={adm.id}>
+                          {adm.id === currentUserId ? `${adm.full_name} (Você)` : adm.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Status */}
+              <div>
+                <h4 className="text-sm font-bold text-slate-800 mb-3">Status</h4>
                 <div className="flex flex-wrap gap-2">
-                  {STATUS_OPTIONS.map(opt => (
+                  {STATUS_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
+                      type="button"
                       onClick={() => toggleStatus(opt.value)}
-                      className={`px-4 py-2 rounded-lg text-xs font-medium transition-all border ${selectedStatuses.includes(opt.value)
-                          ? 'bg-blue-50 text-[#004785] border-blue-200 font-bold'
-                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                        }`}
+                      className={`px-4 py-2 rounded-lg text-xs font-medium transition-all border ${
+                        selectedStatuses.includes(opt.value)
+                          ? "bg-blue-50 text-[#004785] border-blue-200 font-bold"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
                     >
                       {opt.label}
                     </button>
@@ -103,16 +249,18 @@ export default function FiltersPanel({
               </div>
 
               <div>
-                <h4 className="text-sm font-bold text-slate-800 mb-4">Tipo de Produto</h4>
+                <h4 className="text-sm font-bold text-slate-800 mb-3">Tipo de Produto</h4>
                 <div className="flex flex-wrap gap-2">
-                  {PRODUCT_OPTIONS.map(prod => (
+                  {PRODUCT_OPTIONS.map((prod) => (
                     <button
                       key={prod}
+                      type="button"
                       onClick={() => toggleProduct(prod)}
-                      className={`px-4 py-2 rounded-lg text-xs font-medium transition-all border ${selectedProducts.includes(prod)
-                          ? 'bg-blue-50 text-[#004785] border-blue-200 font-bold'
-                          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                        }`}
+                      className={`px-4 py-2 rounded-lg text-xs font-medium transition-all border ${
+                        selectedProducts.includes(prod)
+                          ? "bg-blue-50 text-[#004785] border-blue-200 font-bold"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
                     >
                       {prod}
                     </button>
@@ -123,6 +271,7 @@ export default function FiltersPanel({
 
             <div className="p-6 border-t border-slate-100 flex gap-3 bg-white">
               <button
+                type="button"
                 onClick={clearFilters}
                 disabled={!hasActiveFilters}
                 className="flex-1 px-4 py-3 rounded-xl text-sm font-semibold bg-slate-50 text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -130,6 +279,7 @@ export default function FiltersPanel({
                 Limpar
               </button>
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
                 className="flex-[2] px-4 py-3 rounded-xl text-sm font-bold bg-[#004785] text-white hover:bg-[#003566] transition-colors shadow-sm"
               >
