@@ -95,7 +95,7 @@ export default function ChatModal({ taskId, taskDescricao, isOpen, onClose }) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-slate-900 w-full max-w-2xl h-[80vh] max-h-[600px] rounded-xl shadow-2xl flex flex-col">
         
         <div className="px-6 py-4 border-b flex justify-between items-center bg-primary text-white rounded-t-xl">

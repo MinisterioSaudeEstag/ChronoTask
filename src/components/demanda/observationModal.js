@@ -68,7 +68,7 @@ export default function ObservationModal({ taskId, taskDescricao, isOpen, onClos
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-slate-900 w-full max-w-2xl max-h-[90vh] rounded-xl shadow-2xl flex flex-col">
         
         <div className="px-6 py-4 border-b flex justify-between items-center bg-slate-50 dark:bg-slate-800 rounded-t-xl">
