@@ -234,7 +234,8 @@ export default function NovaDemandaDialog({ taskToEdit, setTaskToEdit }) {
                   <option value="Análise de Aceite">Análise de Aceite</option>
                   <option value="Sistemas para Liberação de Recursos">Sistemas para Liberação de Recursos</option>
                   <option value="Termo TCE">Termo TCE</option>
-                  <option value="Prorrogação de Vigência">Prorrogação de Vigência</option>
+                  <option value="Verificação para Prorrogação de Vigência">Verificação para Prorrogação de Vigência</option>
+                  <option value="Sistemas para Prorrogação de Vigência">Sistemas para Prorrogação de Vigência</option>
                   <option value="Publicação">Publicação</option>
                   <option value="RAP">RAP - Restos a Pagar</option>
                   <option value="Outro">Outro</option>
