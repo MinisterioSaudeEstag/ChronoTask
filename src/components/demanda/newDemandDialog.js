@@ -225,12 +225,14 @@ export default function NovaDemandaDialog({ taskToEdit, setTaskToEdit }) {
                   className="w-full p-2 rounded-md border bg-background text-sm"
                 >
                   <option value="Planilha">Planilha</option>
-                  <option value="Relatório">Relatório</option>
-                  <option value="Parecer">Parecer de Prestação de Contas</option>
+                  <option value="Relatório - Técnico Físico">Relatório - Técnico Físico</option>
+                  <option value="Relatório - Físico Financeiro">Relatório - Físico Financeiro</option>
+                  <option value="Parecer de Prestação de Contas">Parecer de Prestação de Contas</option>
                   <option value="Nota Técnica">Nota Técnica</option>
                   <option value="Análise de Aceite">Análise de Aceite</option>
                   <option value="Sistemas para Liberação de Recursos">Sistemas para Liberação de Recursos</option>
                   <option value="Termo TCE">Termo TCE</option>
+                  <option value="Sistemas para TCE">Sistemas para TCE</option>
                   <option value="Verificação para Prorrogação de Vigência">Verificação para Prorrogação de Vigência</option>
                   <option value="Sistemas para Prorrogação de Vigência">Sistemas para Prorrogação de Vigência</option>
                   <option value="Verificação de Ajuste">Verificação de Ajuste</option>
