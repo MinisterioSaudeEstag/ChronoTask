@@ -225,12 +225,9 @@ export default function NovaDemandaDialog({ taskToEdit, setTaskToEdit }) {
                   className="w-full p-2 rounded-md border bg-background text-sm"
                 >
                   <option value="Planilha">Planilha</option>
-                  <option value="Documento">Documento</option>
                   <option value="Relatório">Relatório</option>
-                  <option value="Parecer">Parecer</option>
+                  <option value="Parecer">Parecer de Prestação de Contas</option>
                   <option value="Nota Técnica">Nota Técnica</option>
-                  <option value="Ofício">Ofício</option>
-                  <option value="Despacho">Despacho</option>
                   <option value="Análise de Aceite">Análise de Aceite</option>
                   <option value="Sistemas para Liberação de Recursos">Sistemas para Liberação de Recursos</option>
                   <option value="Termo TCE">Termo TCE</option>
@@ -239,6 +236,7 @@ export default function NovaDemandaDialog({ taskToEdit, setTaskToEdit }) {
                   <option value="Verificação de Ajuste">Verificação de Ajuste</option>
                   <option value="Publicação">Publicação</option>
                   <option value="RAP">RAP - Restos a Pagar</option>
+                  <option value="Sistema de Prestação de Contas">Sistema de Prestação de Contas</option>
                   <option value="Outro">Outro</option>
                 </select>
               </div>
