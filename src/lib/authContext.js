@@ -9,9 +9,9 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const ADMINS_LIST = ["Eliane Leal", "Maria Juliana", "Monalisa Aquino", "Matheus do Nascimento", "Maria Luna", "Maria Angelita de Lucena"];
+  const ADMINS_LIST = ["Eliane Leal", "Maria Juliana", "Monalisa Aquino", "Matheus do Nascimento", "Maria Luna", "Maria Angelita de Lucena", "Ana Aparecida de Freitas Lima"];
 
-  const STAFF_LIST = ["Arthur Vinícius", "Ana Aparecida de Freitas Lima", "Giselly Soares"];
+  const STAFF_LIST = ["Arthur Vinícius", "Giselly Soares"];
 
   useEffect(() => {
     const getSession = async () => {
