@@ -40,7 +40,7 @@ export default function FiltersPanel({
   currentUserId,
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [funcionarios, setFuncionarios] = useState([]);
+  const [allPeople, setAllPeople] = useState([]);
   const [admins, setAdmins] = useState([]);
 
   useEffect(() => {
@@ -53,7 +53,7 @@ export default function FiltersPanel({
         .order("full_name", { ascending: true });
 
       if (profiles) {
-        setFuncionarios(profiles.filter((p) => p.role !== "admin"));
+        setAllPeople(profiles);
         setAdmins(profiles.filter((p) => p.role === "admin"));
       }
     }
@@ -167,7 +167,7 @@ export default function FiltersPanel({
                   <UserCheck className="w-4 h-4 text-[#004785]" /> Pessoa
                 </h4>
 
-                {isAdmin && setSelectedPersonId && (
+                {setSelectedPersonId && (
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-semibold text-slate-500">
                       Funcionário / Responsável
@@ -177,10 +177,12 @@ export default function FiltersPanel({
                       onChange={(e) => setSelectedPersonId(e.target.value)}
                       className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white outline-none focus:border-[#004785]"
                     >
-                      <option value="">Todos os funcionários</option>
-                      {funcionarios.map((func) => (
-                        <option key={func.id} value={func.id}>
-                          {func.full_name}
+                      <option value="">Todas as pessoas (funcionários e admins)</option>
+                      {allPeople.map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {person.full_name}
+                          {person.id === currentUserId ? " (Você)" : ""}
+                          {person.role === "admin" ? " (Admin)" : ""}
                         </option>
                       ))}
                     </select>

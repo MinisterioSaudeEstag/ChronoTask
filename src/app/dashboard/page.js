@@ -41,8 +41,8 @@ export default function Dashboard() {
     queryFn: async () => {
       const { data } = await supabase
         .from("profiles")
-        .select("id, full_name")
-        .neq("role", "admin");
+        .select("id, full_name, role")
+        .order("full_name", { ascending: true });
       return data || [];
     },
   });
@@ -78,7 +78,9 @@ export default function Dashboard() {
   const demandasFiltradas = useMemo(() => {
     let filtradas = [...demandas];
 
-    if (!isAdmin) {
+    // Funcionário vê apenas as próprias demandas por padrão,
+    // mas pode filtrar por qualquer pessoa (incluindo admins) no painel de filtros.
+    if (!isAdmin && !selectedPersonId) {
       filtradas = filtradas.filter((d) => d.funcionario_id === user?.id);
     }
 
@@ -131,9 +133,7 @@ export default function Dashboard() {
     selectedProducts,
   ]);
 
-  const myDemandas = !isAdmin
-    ? demandasFiltradas.filter((d) => d.funcionario_id === user?.id)
-    : demandasFiltradas;
+  const myDemandas = demandasFiltradas;
 
   const stats = [
     {
@@ -310,7 +310,7 @@ export default function Dashboard() {
               {equipe.map((func) => (
                 <FuncionarioCard
                   key={func.id}
-                  nome={func.full_name}
+                  nome={func.role === "admin" ? `${func.full_name} (Admin)` : func.full_name}
                   demandas={demandas.filter((d) => d.funcionario_id === func.id)}
                 />
               ))}

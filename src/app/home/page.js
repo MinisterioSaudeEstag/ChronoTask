@@ -6,9 +6,9 @@ import { useAuth } from "@/lib/authContext";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Users, CheckCircle2, Calendar, MessageCircle, Search,
-  ArrowLeft, AlertTriangle, FileText, PieChart, Clock,
+  ArrowLeft, AlertTriangle, FileText, PieChart,
   ClipboardList, Filter, Edit, Archive, Trash2, Loader2,
-  MessageSquare
+  MessageSquare, UserCheck
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -50,7 +50,10 @@ export default function HomeEquipe() {
   const { data: equipe = [], isLoading: loadingEquipe } = useQuery({
     queryKey: ["equipe_list"],
     queryFn: async () => {
-      const { data } = await supabase.from("profiles").select("*").neq("role", "admin");
+      const { data } = await supabase
+        .from("profiles")
+        .select("*")
+        .order("full_name", { ascending: true });
       return data || [];
     },
   });
@@ -83,6 +86,8 @@ export default function HomeEquipe() {
 
   const { unreadMap, markAsRead } = useUnreadChat(tasks);
 
+  const canManageTask = (task) => Boolean(isAdmin && user?.id && task.admin_id === user.id);
+
   const refreshMemberTasks = () => {
     queryClient.invalidateQueries(["tasks_member", selectedEmployee?.id]);
     queryClient.invalidateQueries(["all_team_tasks_stats"]);
@@ -113,14 +118,19 @@ export default function HomeEquipe() {
     }
   }
 
-  async function handleQuickComplete(taskId, isFinalizado) {
-    setUpdatingId(taskId);
+  async function handleQuickComplete(task, isFinalizado) {
+    if (!canManageTask(task)) {
+      toast.error("Apenas o administrador que atribuiu esta demanda pode finalizá-la.");
+      return;
+    }
+
+    setUpdatingId(task.id);
     try {
       const novoEstado = !isFinalizado;
       const { error } = await supabase
         .from("tasks")
         .update({ is_finalizado: novoEstado })
-        .eq("id", taskId);
+        .eq("id", task.id);
 
       if (error) throw error;
 
@@ -133,13 +143,21 @@ export default function HomeEquipe() {
     }
   }
 
-  async function handleStatusChange(taskId, newStatus) {
-    setUpdatingId(taskId);
+  async function handleStatusChange(task, newStatus) {
+    const isAssignee = task.funcionario_id === user?.id;
+    const isCreatorAdmin = canManageTask(task);
+
+    if (!isAssignee && !isCreatorAdmin) {
+      toast.error("Apenas o responsável ou quem atribuiu a demanda pode alterar o status.");
+      return;
+    }
+
+    setUpdatingId(task.id);
     try {
       const { data: currentTask } = await supabase
         .from("tasks")
         .select("status")
-        .eq("id", taskId)
+        .eq("id", task.id)
         .single();
 
       if (!currentTask) throw new Error("Tarefa não encontrada.");
@@ -154,13 +172,13 @@ export default function HomeEquipe() {
       const { error } = await supabase
         .from("tasks")
         .update(updateData)
-        .eq("id", taskId);
+        .eq("id", task.id);
 
       if (error) throw error;
 
       if (currentTask.status !== newStatus) {
         await logAction(
-          taskId,
+          task.id,
           "status",
           currentTask.status,
           newStatus,
@@ -172,7 +190,7 @@ export default function HomeEquipe() {
       refreshMemberTasks();
 
       if (newStatus === "concluida") {
-        const taskCompleta = tasks.find((d) => d.id === taskId);
+        const taskCompleta = tasks.find((d) => d.id === task.id);
         if (taskCompleta) {
           setSelectedTaskForObs(taskCompleta);
           setObsModalOpen(true);
@@ -186,6 +204,11 @@ export default function HomeEquipe() {
   }
 
   async function handleArchive(task) {
+    if (!canManageTask(task)) {
+      toast.error("Apenas o administrador que atribuiu esta demanda pode arquivá-la.");
+      return;
+    }
+
     const confirmar = window.confirm(
       `Arquivar a demanda "${task.descricao}"?\n\nA demanda sumirá da tela principal, mas pode ser restaurada depois em "Arquivadas".`
     );
@@ -195,18 +218,23 @@ export default function HomeEquipe() {
     refreshMemberTasks();
   }
 
-  async function handleDelete(taskId, taskDescricao) {
+  async function handleDelete(task) {
+    if (!canManageTask(task)) {
+      toast.error("Apenas o administrador que atribuiu esta demanda pode excluí-la.");
+      return;
+    }
+
     const confirmar = window.confirm(
-      `Tem certeza que deseja EXCLUIR a demanda "${taskDescricao}"?\n\nEsta ação não pode ser desfeita.`
+      `Tem certeza que deseja EXCLUIR a demanda "${task.descricao}"?\n\nEsta ação não pode ser desfeita.`
     );
     if (!confirmar) return;
 
     try {
-      setDeletingId(taskId);
-      const { error } = await supabase.from("tasks").delete().eq("id", taskId);
+      setDeletingId(task.id);
+      const { error } = await supabase.from("tasks").delete().eq("id", task.id);
       if (error) throw error;
 
-      await logAction(taskId, "delete", taskDescricao, "EXCLUÍDO", "Demanda excluída do sistema");
+      await logAction(task.id, "delete", task.descricao, "EXCLUÍDO", "Demanda excluída do sistema");
 
       toast.success("Demanda excluída com sucesso!");
       refreshMemberTasks();
@@ -289,8 +317,17 @@ export default function HomeEquipe() {
                 )}
               </div>
               <div>
-                <h1 className="text-2xl font-extrabold text-[#004785]">{selectedEmployee.full_name}</h1>
-                <p className="text-slate-500 text-sm">Integrante da equipe</p>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-2xl font-extrabold text-[#004785]">{selectedEmployee.full_name}</h1>
+                  {selectedEmployee.role === "admin" && (
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase rounded bg-blue-100 text-[#004785]">
+                      Admin
+                    </span>
+                  )}
+                </div>
+                <p className="text-slate-500 text-sm">
+                  {selectedEmployee.role === "admin" ? "Administrador da equipe" : "Integrante da equipe"}
+                </p>
               </div>
             </div>
 
@@ -361,6 +398,8 @@ export default function HomeEquipe() {
                       const isAtrasada = task.status === "atrasada";
                       const isConcluida = task.status === "concluida";
                       const isAndamento = task.status === "em_andamento";
+                      const ownedByMe = isAdmin && task.admin_id === user?.id;
+                      const canChangeStatus = task.funcionario_id === user?.id || ownedByMe;
 
                       return (
                         <tr key={task.id} className="hover:bg-slate-50/50 transition-colors group">
@@ -440,13 +479,20 @@ export default function HomeEquipe() {
                           </td>
 
                           <td className="px-6 py-4">
-                            <div className="flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-full bg-blue-100 text-[#004785] flex items-center justify-center text-[10px] font-bold">
-                                {getInitials(task.profiles?.full_name || "Admin")}
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-full bg-blue-100 text-[#004785] flex items-center justify-center text-[10px] font-bold">
+                                  {getInitials(task.profiles?.full_name || "Admin")}
+                                </div>
+                                <span className="text-xs font-semibold text-slate-700">
+                                  {task.profiles?.full_name?.split(" ")[0] || "Admin"}
+                                </span>
                               </div>
-                              <span className="text-xs font-semibold text-slate-700">
-                                {task.profiles?.full_name?.split(" ")[0] || "Admin"}
-                              </span>
+                              {ownedByMe && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded w-fit">
+                                  <UserCheck className="w-2.5 h-2.5" /> Atribuído por você
+                                </span>
+                              )}
                             </div>
                           </td>
 
@@ -459,9 +505,11 @@ export default function HomeEquipe() {
                               )}
                               <select
                                 value={task.status}
-                                onChange={(e) => handleStatusChange(task.id, e.target.value)}
-                                disabled={updatingId === task.id || (!isAdmin && task.funcionario_id !== user?.id)}
-                                className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wide outline-none cursor-pointer appearance-none border-none text-center ${
+                                onChange={(e) => handleStatusChange(task, e.target.value)}
+                                disabled={updatingId === task.id || !canChangeStatus}
+                                className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wide outline-none appearance-none border-none text-center ${
+                                  canChangeStatus ? "cursor-pointer" : "cursor-not-allowed opacity-75"
+                                } ${
                                   STATUS_OPTIONS.find((opt) => opt.value === task.status)?.color || "bg-slate-100 text-slate-700"
                                 }`}
                               >
@@ -504,7 +552,7 @@ export default function HomeEquipe() {
                                 <MessageSquare className="w-3.5 h-3.5" />
                               </button>
 
-                              {isAdmin && (
+                              {ownedByMe && (
                                 <>
                                   <button
                                     onClick={() => setTaskToEdit(task)}
@@ -515,7 +563,7 @@ export default function HomeEquipe() {
                                   </button>
 
                                   <button
-                                    onClick={() => handleQuickComplete(task.id, task.is_finalizado)}
+                                    onClick={() => handleQuickComplete(task, task.is_finalizado)}
                                     disabled={updatingId === task.id}
                                     title={task.is_finalizado ? "Reabrir demanda" : "Finalizar demanda"}
                                     className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
@@ -537,7 +585,7 @@ export default function HomeEquipe() {
 
                                   <button
                                     disabled={deletingId === task.id}
-                                    onClick={() => handleDelete(task.id, task.descricao)}
+                                    onClick={() => handleDelete(task)}
                                     title="Excluir demanda"
                                     className="w-7 h-7 rounded bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-700 flex items-center justify-center transition-colors"
                                   >
@@ -636,9 +684,16 @@ export default function HomeEquipe() {
                               getInitials(emp.full_name)
                             )}
                           </div>
-                          <p className="font-bold text-[#004785] text-sm leading-tight truncate group-hover:text-blue-700 transition-colors">
-                            {emp.full_name}
-                          </p>
+                          <div className="flex items-center gap-1.5 overflow-hidden">
+                            <p className="font-bold text-[#004785] text-sm leading-tight truncate group-hover:text-blue-700 transition-colors">
+                              {emp.full_name}
+                            </p>
+                            {emp.role === "admin" && (
+                              <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase rounded bg-blue-100 text-[#004785] shrink-0">
+                                Admin
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
